@@ -1,0 +1,33 @@
+# Dependencias
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+https://github.com/DanielV593/PowerMedical
+
+# Lock files (opcional; si los subís, úsalos con cuidado)
+package-lock.json
+backend/package-lock.json
+frontend/package-lock.json
+
+# Variables de entorno (nunca subir secretos reales)
+.env
+backend/.env
+frontend/.env
+*.env
+*.env.local
+*.env.*.local
+
+# Base de datos SQLite
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs y caché
+npm-debug.log*
+*.log
+coverage/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

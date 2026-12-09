@@ -1,0 +1,5 @@
+PowerMedical - evidencia de correo de activaci?n
+Mensaje de prueba enviado con Nodemailer a trav?s de Ethereal.
+Destinatario de prueba: correo-evidencia@powermedical.test
+Vista previa: docs/evidencias/06-correo-activacion-ethereal.png
+No se incluye la URL de vista previa ni el token de activaci?n. Ethereal es un buz?n de pruebas, no acredita entrega a un correo real.

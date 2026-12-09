@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dashboard | PowerMedical</title><link rel="stylesheet" href="/styles.css"></head>
+<body>
+  <main class="dashboard">
+    <header class="topbar">
+      <div class="logo"><div class="brand-mark small">PM</div><strong>PowerMedical</strong></div>
+      <button id="logoutButton" class="logout">Cerrar sesión</button>
+    </header>
+    <section class="dashboard-content">
+      <p class="eyebrow">Panel principal</p>
+      <h1 id="welcomeTitle">Cargando panel...</h1>
+      <p id="roleSummary" class="role-summary"></p>
+      <div id="dashboardMessage" class="message" role="status"></div>
+      <div id="moduleCards" class="metrics"></div>
+      <section id="adminUsers" class="admin-users hidden">
+        <p class="eyebrow">Administración</p>
+        <h2>Usuarios y roles</h2>
+        <p>Los nuevos registros no reciben roles automáticamente. Asigna únicamente los permisos necesarios.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Usuario</th><th>Estado</th><th>Roles</th><th>Acción</th></tr></thead>
+            <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

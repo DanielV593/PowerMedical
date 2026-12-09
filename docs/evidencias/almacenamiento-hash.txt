@@ -1,0 +1,6 @@
+PowerMedical - evidencia de almacenamiento seguro
+Origen: base SQLite desechable de demostracion, aislada de los datos de la aplicacion.
+Cuenta de prueba: admin-demo@powermedical.test
+Campo persistido: password_hash ($2b$12$...[valor omitido])
+Longitud del hash: 60 caracteres; formato bcrypt, costo 12.
+La contrasena original y el hash completo se omiten. El test automatizado 17 verifica bcrypt.compare y que la API no devuelva password_hash.

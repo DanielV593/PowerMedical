@@ -1,0 +1,34 @@
+PowerMedical - pruebas API y autenticacion
+Fecha: 2026-12-09 14:08:30 -05:00
+Comando: npm test -- --reporter=verbose
+
+
+> powermedical-backend@1.0.0 test
+> vitest run --reporter=verbose
+
+
+ RUN  v5.1.2 C:/Users/ADM-DGIP/Desktop/PowerMedical/backend
+
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 1. Registro con datos válidos crea la cuenta 375ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 2. Registro con campos obligatorios vacíos lo rechaza 22ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 3. Registro con correo duplicado lo rechaza 302ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 4. Registro con contraseña insegura lo rechaza 18ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 5. Contraseñas que no coinciden son rechazadas 18ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 6. Genera y envía el correo de activación 279ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 7. Inicio de sesión sin activar deniega el acceso 558ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 8. Activación con token válido activa la cuenta 294ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 9. Activación con token inválido o expirado la rechaza 300ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 10. Reutilización del token de activación la rechaza 307ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 11. Inicio de sesión con credenciales correctas permite acceso 573ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 12. Inicio de sesión con credenciales incorrectas lo deniega 542ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 13. Acceso a ruta protegida sin autenticación lo deniega 21ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 14. Cierre de sesión finaliza la sesión 566ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 15. Solo administradores pueden consultar y asignar roles 1109ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 16. El sistema impide retirar el último administrador activo 574ms
+ ✓ tests/api.test.js > PowerMedical - 14 casos de prueba > 17. Guarda el hash bcrypt y nunca devuelve la contraseña 542ms
+
+ Test Files  1 passed (1)
+      Tests  17 passed (17)
+   Start at  14:08:22
+   Duration  7.37s (tests 90%, import 10%)
+

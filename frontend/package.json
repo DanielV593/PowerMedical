@@ -1,0 +1,9 @@
+{
+  "name": "powermedical-frontend",
+  "version": "1.0.0",
+  "description": "Frontend estático de PowerMedical",
+  "private": true,
+  "scripts": {
+    "start": "echo 'El frontend es servido por el backend. Inicia con: cd ../backend && npm start'"
+  }
+}
