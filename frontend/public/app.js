@@ -77,12 +77,8 @@ if (activationMessage) {
 }
 
 if (window.location.pathname.endsWith("/dashboard.html")) {
-  const roleLabels = {
-    ADMINISTRADOR: "Administrador",
-    BODEGA: "Bodega",
-    VENTAS: "Ventas"
-  };
-  const roleOptions = ["ADMINISTRADOR", "BODEGA", "VENTAS"];
+  const roleLabels = { ADMINISTRADOR: "Administrador", BODEGA: "Bodega", VENTAS: "Ventas" };
+  let usersCache = [];
 
   function addCell(row, value) {
     const cell = document.createElement("td");
@@ -91,61 +87,137 @@ if (window.location.pathname.endsWith("/dashboard.html")) {
     return cell;
   }
 
+  function selectedRoles() {
+    return Array.from(document.getElementById("userRoles").selectedOptions, (o) => o.value);
+  }
+
+  function setRolesSelection(roles) {
+    Array.from(document.getElementById("userRoles").options).forEach((o) => { o.selected = roles.includes(o.value); });
+  }
+
+  function resetForm() {
+    document.getElementById("userId").value = "";
+    document.getElementById("userForm").reset();
+    document.getElementById("userActive").value = "true";
+    setRolesSelection([]);
+    document.getElementById("userPassword").required = true;
+    document.getElementById("passwordHint").textContent = "(mín. 12, mayúscula, minúscula, número y símbolo)";
+    document.getElementById("saveUserBtn").textContent = "Crear usuario";
+  }
+
+  function openForm(user) {
+    const form = document.getElementById("userForm");
+    form.classList.remove("hidden");
+    if (user) {
+      document.getElementById("userId").value = String(user.id);
+      document.getElementById("userNombres").value = user.nombres || "";
+      document.getElementById("userApellidos").value = user.apellidos || "";
+      document.getElementById("userEmail").value = user.email || "";
+      document.getElementById("userTelefono").value = user.telefono || "";
+      document.getElementById("userActive").value = user.is_active ? "true" : "false";
+      document.getElementById("userPassword").value = "";
+      document.getElementById("userPassword").required = false;
+      document.getElementById("passwordHint").textContent = "(dejar en blanco para no cambiar)";
+      document.getElementById("saveUserBtn").textContent = "Actualizar usuario";
+      setRolesSelection(user.roles || []);
+    } else {
+      resetForm();
+    }
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
   async function loadAdminUsers() {
     const { users } = await api("/api/admin/users");
+    usersCache = users;
     const body = document.getElementById("adminUsersBody");
     body.replaceChildren();
-
     users.forEach((user) => {
       const row = document.createElement("tr");
-      addCell(row, `${user.nombres} ${user.apellidos} (${user.email})`);
-      addCell(row, user.is_active ? "Activa" : "Pendiente");
-      const rolesCell = document.createElement("td");
-      const select = document.createElement("select");
-      select.multiple = true;
-      select.id = `roles-${user.id}`;
-      select.setAttribute("aria-label", `Roles de ${user.email}`);
-      roleOptions.forEach((role) => {
-        const option = document.createElement("option");
-        option.value = role;
-        option.textContent = roleLabels[role];
-        option.selected = user.roles.includes(role);
-        select.appendChild(option);
-      });
-      rolesCell.appendChild(select);
-      row.appendChild(rolesCell);
-
-      const actionCell = document.createElement("td");
-      const save = document.createElement("button");
-      save.type = "button";
-      save.className = "small-button";
-      save.dataset.saveRoles = String(user.id);
-      save.textContent = "Guardar";
-      actionCell.appendChild(save);
-      row.appendChild(actionCell);
+      addCell(row, `${user.nombres} ${user.apellidos}`);
+      addCell(row, user.email);
+      addCell(row, user.is_active ? "Activa" : "Inactiva");
+      addCell(row, (user.roles || []).map((r) => roleLabels[r] || r).join(", ") || "Sin rol");
+      const actions = document.createElement("td");
+      actions.className = "actions-cell";
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "small-button";
+      edit.dataset.editUser = String(user.id);
+      edit.textContent = "Editar";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "small-button danger-btn";
+      del.dataset.deleteUser = String(user.id);
+      del.textContent = "Eliminar";
+      actions.append(edit, del);
+      row.appendChild(actions);
       body.appendChild(row);
     });
   }
 
-  document.getElementById("adminUsersBody")?.addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-save-roles]");
-    if (!button) return;
-    const id = button.dataset.saveRoles;
-    const select = document.getElementById(`roles-${id}`);
-    const roles = Array.from(select.selectedOptions, (option) => option.value);
-    button.disabled = true;
-    setMessage("dashboardMessage", "Guardando permisos...");
+  document.getElementById("newUserBtn")?.addEventListener("click", () => { setMessage("dashboardMessage", ""); openForm(null); });
+  document.getElementById("cancelUserBtn")?.addEventListener("click", () => {
+    document.getElementById("userForm").classList.add("hidden");
+    resetForm();
+    setMessage("dashboardMessage", "");
+  });
+
+  document.getElementById("userForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = document.getElementById("userId").value;
+    const payload = {
+      nombres: document.getElementById("userNombres").value.trim(),
+      apellidos: document.getElementById("userApellidos").value.trim(),
+      email: document.getElementById("userEmail").value.trim(),
+      telefono: document.getElementById("userTelefono").value.trim(),
+      is_active: document.getElementById("userActive").value === "true",
+      roles: selectedRoles()
+    };
+    const password = document.getElementById("userPassword").value;
+    if (password) payload.password = password;
+    const saveBtn = document.getElementById("saveUserBtn");
+    saveBtn.disabled = true;
+    setMessage("dashboardMessage", id ? "Actualizando usuario..." : "Creando usuario...");
     try {
-      await api(`/api/admin/users/${id}/roles`, {
-        method: "PUT",
-        body: JSON.stringify({ roles })
-      });
-      setMessage("dashboardMessage", "Roles actualizados.", true);
+      if (id) {
+        await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(payload) });
+        setMessage("dashboardMessage", "Usuario actualizado.", true);
+      } else {
+        if (!payload.password) throw new Error("La contraseña es obligatoria para crear un usuario");
+        await api("/api/admin/users", { method: "POST", body: JSON.stringify(payload) });
+        setMessage("dashboardMessage", "Usuario creado.", true);
+      }
+      document.getElementById("userForm").classList.add("hidden");
+      resetForm();
       await loadAdminUsers();
     } catch (error) {
       setMessage("dashboardMessage", error.message);
     } finally {
-      button.disabled = false;
+      saveBtn.disabled = false;
+    }
+  });
+
+  document.getElementById("adminUsersBody")?.addEventListener("click", async (event) => {
+    const editBtn = event.target.closest("[data-edit-user]");
+    if (editBtn) {
+      const user = usersCache.find((u) => String(u.id) === editBtn.dataset.editUser);
+      if (user) { setMessage("dashboardMessage", ""); openForm(user); }
+      return;
+    }
+    const deleteBtn = event.target.closest("[data-delete-user]");
+    if (!deleteBtn) return;
+    const user = usersCache.find((u) => String(u.id) === deleteBtn.dataset.deleteUser);
+    if (!user) return;
+    if (!window.confirm(`Eliminar a ${user.nombres} ${user.apellidos} (${user.email})? Esta acción no se puede deshacer.`)) return;
+    deleteBtn.disabled = true;
+    setMessage("dashboardMessage", "Eliminando usuario...");
+    try {
+      await api(`/api/admin/users/${encodeURIComponent(user.id)}`, { method: "DELETE" });
+      setMessage("dashboardMessage", "Usuario eliminado.", true);
+      await loadAdminUsers();
+    } catch (error) {
+      setMessage("dashboardMessage", error.message);
+      deleteBtn.disabled = false;
     }
   });
 

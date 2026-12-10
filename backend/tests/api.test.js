@@ -222,4 +222,108 @@ describe("PowerMedical - 14 casos de prueba", () => {
     expect(await bcrypt.compare(validUser.password, stored.password_hash)).toBe(true);
     expect(response.body.password_hash).toBeUndefined();
   });
+
+  it("18. Admin puede crear, listar, ver, actualizar y eliminar usuarios (CRUD)", async () => {
+    const admin = { ...validUser, email: "admin@example.com" };
+    await createActivatedUser(admin);
+    assignRole(admin.email, "ADMINISTRADOR");
+    const adminLogin = await login(admin.email);
+    const cookie = adminLogin.headers["set-cookie"][0].split(";")[0];
+
+    const created = await request(app)
+      .post("/api/admin/users")
+      .set("Cookie", cookie)
+      .send({
+        nombres: "Luis",
+        apellidos: "Perez",
+        telefono: "+593999000111",
+        email: "luis@example.com",
+        password: "Segura12345!",
+        is_active: true,
+        roles: ["VENTAS"]
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.user.email).toBe("luis@example.com");
+    expect(created.body.user.roles).toEqual(["VENTAS"]);
+    expect(created.body.user.password_hash).toBeUndefined();
+
+    const list = await request(app).get("/api/admin/users").set("Cookie", cookie);
+    expect(list.status).toBe(200);
+    expect(list.body.users.some((u) => u.email === "luis@example.com")).toBe(true);
+
+    const id = created.body.user.id;
+    const detail = await request(app).get(`/api/admin/users/${id}`).set("Cookie", cookie);
+    expect(detail.status).toBe(200);
+    expect(detail.body.user.nombres).toBe("Luis");
+
+    const updated = await request(app)
+      .put(`/api/admin/users/${id}`)
+      .set("Cookie", cookie)
+      .send({
+        nombres: "Luis A.",
+        apellidos: "Perez",
+        telefono: "",
+        email: "luis@example.com",
+        password: "",
+        is_active: true,
+        roles: ["BODEGA", "VENTAS"]
+      });
+    expect(updated.status).toBe(200);
+    expect(updated.body.user.nombres).toBe("Luis A.");
+    expect(updated.body.user.roles).toEqual(["BODEGA", "VENTAS"]);
+
+    const loginUpdated = await request(app).post("/api/login").send({ email: "luis@example.com", password: "Segura12345!" });
+    expect(loginUpdated.status).toBe(200);
+
+    const removed = await request(app).delete(`/api/admin/users/${id}`).set("Cookie", cookie);
+    expect(removed.status).toBe(200);
+    expect(db.prepare("SELECT id FROM users WHERE email = ?").get("luis@example.com")).toBeUndefined();
+  });
+
+  it("19. CRUD admin valida permisos, duplicados y protecciones", async () => {
+    const admin = { ...validUser, email: "admin@example.com" };
+    const staff = { ...validUser, email: "staff@example.com" };
+    await createActivatedUser(admin);
+    assignRole(admin.email, "ADMINISTRADOR");
+    await createActivatedUser(staff);
+
+    const staffLogin = await login(staff.email);
+    const staffCookie = staffLogin.headers["set-cookie"][0].split(";")[0];
+    expect((await request(app).get("/api/admin/users").set("Cookie", staffCookie)).status).toBe(403);
+    expect((await request(app).post("/api/admin/users").set("Cookie", staffCookie).send({
+      nombres: "X", apellidos: "Y", telefono: "", email: "x@example.com", password: "Segura12345!", is_active: true, roles: []
+    })).status).toBe(403);
+
+    const adminLogin = await login(admin.email);
+    const adminCookie = adminLogin.headers["set-cookie"][0].split(";")[0];
+    const adminId = db.prepare("SELECT id FROM users WHERE email = ?").get(admin.email).id;
+    const staffId = db.prepare("SELECT id FROM users WHERE email = ?").get(staff.email).id;
+
+    const dup = await request(app).post("/api/admin/users").set("Cookie", adminCookie).send({
+      nombres: "Otro", apellidos: "User", telefono: "", email: "staff@example.com", password: "Segura12345!", is_active: true, roles: []
+    });
+    expect(dup.status).toBe(409);
+
+    expect((await request(app).delete(`/api/admin/users/${adminId}`).set("Cookie", adminCookie)).status).toBe(409);
+
+    const deactivateLastAdmin = await request(app).put(`/api/admin/users/${adminId}`).set("Cookie", adminCookie).send({
+      nombres: "Ana", apellidos: "Mora", telefono: "", email: "admin@example.com", password: "", is_active: false, roles: []
+    });
+    expect(deactivateLastAdmin.status).toBe(409);
+
+    const badId = await request(app).get("/api/admin/users/abc").set("Cookie", adminCookie);
+    expect(badId.status).toBe(400);
+
+    const notFound = await request(app).delete("/api/admin/users/99999").set("Cookie", adminCookie);
+    expect(notFound.status).toBe(404);
+
+    const updateStaff = await request(app).put(`/api/admin/users/${staffId}`).set("Cookie", adminCookie).send({
+      nombres: "Staff", apellidos: "Editado", telefono: "", email: "staff@example.com", password: "NuevaSegura123!", is_active: false, roles: ["BODEGA"]
+    });
+    expect(updateStaff.status).toBe(200);
+    expect(updateStaff.body.user.is_active).toBe(0);
+    expect((await request(app).get("/api/me").set("Cookie", staffCookie)).status).toBe(401);
+    const loginNewPass = await request(app).post("/api/login").send({ email: "staff@example.com", password: "NuevaSegura123!" });
+    expect(loginNewPass.status).toBe(403);
+  });
 });

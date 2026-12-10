@@ -39,6 +39,44 @@ const roleAssignmentSchema = z.object({
     .refine((roles) => new Set(roles).size === roles.length, "Los roles no pueden repetirse")
 });
 
+const adminUserCreateSchema = z.object({
+  nombres: z.string().trim().min(2, "Los nombres son obligatorios"),
+  apellidos: z.string().trim().min(2, "Los apellidos son obligatorios"),
+  telefono: z.string().trim().regex(/^(\+?[0-9][0-9 -]{6,14})$/, "Teléfono inválido").or(z.literal("")),
+  email: z.string().trim().email("Correo electrónico inválido").max(254),
+  password: z.string()
+    .min(12, "La contraseña debe tener al menos 12 caracteres")
+    .regex(/[A-Z]/, "Incluye al menos una mayúscula")
+    .regex(/[a-z]/, "Incluye al menos una minúscula")
+    .regex(/[0-9]/, "Incluye al menos un número")
+    .regex(/[^A-Za-z0-9]/, "Incluye al menos un símbolo"),
+  is_active: z.boolean().optional().default(true),
+  roles: z.array(z.enum(["ADMINISTRADOR", "BODEGA", "VENTAS"]))
+    .max(3)
+    .refine((roles) => new Set(roles).size === roles.length, "Los roles no pueden repetirse")
+    .optional()
+    .default([])
+});
+
+const adminUserUpdateSchema = z.object({
+  nombres: z.string().trim().min(2, "Los nombres son obligatorios"),
+  apellidos: z.string().trim().min(2, "Los apellidos son obligatorios"),
+  telefono: z.string().trim().regex(/^(\+?[0-9][0-9 -]{6,14})$/, "Teléfono inválido").or(z.literal("")),
+  email: z.string().trim().email("Correo electrónico inválido").max(254),
+  password: z.string()
+    .min(12, "La contraseña debe tener al menos 12 caracteres")
+    .regex(/[A-Z]/, "Incluye al menos una mayúscula")
+    .regex(/[a-z]/, "Incluye al menos una minúscula")
+    .regex(/[0-9]/, "Incluye al menos un número")
+    .regex(/[^A-Za-z0-9]/, "Incluye al menos un símbolo")
+    .optional()
+    .or(z.literal("")),
+  is_active: z.boolean(),
+  roles: z.array(z.enum(["ADMINISTRADOR", "BODEGA", "VENTAS"]))
+    .max(3)
+    .refine((roles) => new Set(roles).size === roles.length, "Los roles no pueden repetirse")
+});
+
 function createApp(options = {}) {
   const app = express();
   const db = options.db || createDatabase(options.dbPath);
@@ -275,21 +313,149 @@ function createApp(options = {}) {
     });
   });
 
-  app.get("/api/admin/users", authRequired, requireRole("ADMINISTRADOR"), (req, res) => {
-    const users = db.prepare(`
-      SELECT u.id, u.nombres, u.apellidos, u.email, u.is_active,
+  function parseUserId(raw) {
+    const id = Number(raw);
+    if (!Number.isSafeInteger(id) || id < 1) return null;
+    return id;
+  }
+
+  function getUserRecord(userId) {
+    const user = db.prepare(`
+      SELECT u.id, u.nombres, u.apellidos, u.telefono, u.email, u.is_active, u.created_at,
+        GROUP_CONCAT(r.name, ',') AS role_names
+      FROM users u
+      LEFT JOIN user_roles ur ON ur.user_id = u.id
+      LEFT JOIN roles r ON r.id = ur.role_id
+      WHERE u.id = ?
+      GROUP BY u.id
+    `).get(userId);
+    if (!user) return null;
+    const { role_names, ...rest } = user;
+    return { ...rest, roles: role_names ? role_names.split(",").sort() : [] };
+  }
+
+  function listUsers() {
+    return db.prepare(`
+      SELECT u.id, u.nombres, u.apellidos, u.telefono, u.email, u.is_active, u.created_at,
         GROUP_CONCAT(r.name, ',') AS role_names
       FROM users u
       LEFT JOIN user_roles ur ON ur.user_id = u.id
       LEFT JOIN roles r ON r.id = ur.role_id
       GROUP BY u.id
-      ORDER BY u.created_at DESC
+      ORDER BY u.created_at DESC, u.id DESC
     `).all().map(({ role_names, ...user }) => ({
       ...user,
-      roles: role_names ? role_names.split(",") : []
+      roles: role_names ? role_names.split(",").sort() : []
     }));
+  }
 
-    res.json({ users });
+  function setUserRoles(userId, roles, assignedBy) {
+    db.prepare("DELETE FROM user_roles WHERE user_id = ?").run(userId);
+    const assignRole = db.prepare(`
+      INSERT INTO user_roles (user_id, role_id, assigned_by)
+      SELECT ?, id, ?
+      FROM roles
+      WHERE name = ?
+    `);
+    for (const role of roles) assignRole.run(userId, assignedBy, role);
+  }
+
+  function wouldRemoveLastActiveAdmin(userId, nextRoles, nextIsActive) {
+    const currentAdmin = db.prepare(`
+      SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+      WHERE ur.user_id = ? AND r.name = 'ADMINISTRADOR'
+    `).get(userId);
+    if (!currentAdmin) return false;
+    const remainsAdmin = nextRoles.includes("ADMINISTRADOR") && nextIsActive;
+    if (remainsAdmin) return false;
+    const activeAdmins = db.prepare(`
+      SELECT COUNT(*) AS count
+      FROM user_roles ur
+      JOIN roles r ON r.id = ur.role_id
+      JOIN users u ON u.id = ur.user_id
+      WHERE r.name = 'ADMINISTRADOR' AND u.is_active = 1
+    `).get().count;
+    return activeAdmins <= 1;
+  }
+
+  app.get("/api/admin/users", authRequired, requireRole("ADMINISTRADOR"), (req, res) => {
+    res.json({ users: listUsers() });
+  });
+
+  app.get("/api/admin/users/:id", authRequired, requireRole("ADMINISTRADOR"), (req, res) => {
+    const userId = parseUserId(req.params.id);
+    if (!userId) return res.status(400).json({ error: "Identificador de usuario inválido" });
+    const user = getUserRecord(userId);
+    if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
+    res.json({ user });
+  });
+
+  app.post("/api/admin/users", authRequired, requireRole("ADMINISTRADOR"), async (req, res) => {
+    const parsed = adminUserCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Datos inválidos", fields: parsed.error.flatten().fieldErrors });
+    }
+    const data = parsed.data;
+    const email = data.email.toLowerCase();
+    if (db.prepare("SELECT id FROM users WHERE email = ?").get(email)) {
+      return res.status(409).json({ error: "El correo electrónico ya está registrado" });
+    }
+    try {
+      const passwordHash = await bcrypt.hash(data.password, 12);
+      const id = db.transaction(() => {
+        const result = db.prepare(`
+          INSERT INTO users (nombres, apellidos, telefono, email, password_hash, is_active)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(data.nombres, data.apellidos, data.telefono || null, email, passwordHash, data.is_active ? 1 : 0);
+        setUserRoles(result.lastInsertRowid, data.roles, req.user.id);
+        return Number(result.lastInsertRowid);
+      })();
+      res.status(201).json({ message: "Usuario creado", user: getUserRecord(id) });
+    } catch (error) {
+      console.error("Error al crear usuario:", error);
+      res.status(500).json({ error: "No se pudo crear el usuario" });
+    }
+  });
+
+  app.put("/api/admin/users/:id", authRequired, requireRole("ADMINISTRADOR"), async (req, res) => {
+    const userId = parseUserId(req.params.id);
+    if (!userId) return res.status(400).json({ error: "Identificador de usuario inválido" });
+    const existing = getUserRecord(userId);
+    if (!existing) return res.status(404).json({ error: "Usuario no encontrado" });
+
+    const parsed = adminUserUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Datos inválidos", fields: parsed.error.flatten().fieldErrors });
+    }
+    const data = parsed.data;
+    const email = data.email.toLowerCase();
+    const conflict = db.prepare("SELECT id FROM users WHERE email = ? AND id <> ?").get(email, userId);
+    if (conflict) return res.status(409).json({ error: "El correo electrónico ya está registrado" });
+    if (wouldRemoveLastActiveAdmin(userId, data.roles, data.is_active)) {
+      return res.status(409).json({ error: "No se puede retirar o desactivar el último administrador activo" });
+    }
+
+    try {
+      const passwordHash = data.password ? await bcrypt.hash(data.password, 12) : null;
+      db.transaction(() => {
+        db.prepare(`
+          UPDATE users
+          SET nombres = ?, apellidos = ?, telefono = ?, email = ?, is_active = ?, updated_at = datetime('now')
+          WHERE id = ?
+        `).run(data.nombres, data.apellidos, data.telefono || null, email, data.is_active ? 1 : 0, userId);
+        if (passwordHash) {
+          db.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(passwordHash, userId);
+        }
+        setUserRoles(userId, data.roles, req.user.id);
+        if (!data.is_active) {
+          db.prepare("UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL").run(userId);
+        }
+      })();
+      res.json({ message: "Usuario actualizado", user: getUserRecord(userId) });
+    } catch (error) {
+      console.error("Error al actualizar usuario:", error);
+      res.status(500).json({ error: "No se pudo actualizar el usuario" });
+    }
   });
 
   app.put("/api/admin/users/:id/roles", authRequired, requireRole("ADMINISTRADOR"), (req, res) => {
@@ -301,48 +467,31 @@ function createApp(options = {}) {
       });
     }
 
-    const userId = Number(req.params.id);
-    if (!Number.isSafeInteger(userId) || userId < 1) {
-      return res.status(400).json({ error: "Identificador de usuario inválido" });
-    }
-    const target = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
+    const userId = parseUserId(req.params.id);
+    if (!userId) return res.status(400).json({ error: "Identificador de usuario inválido" });
+    const target = getUserRecord(userId);
     if (!target) return res.status(404).json({ error: "Usuario no encontrado" });
-
-    const updateRoles = db.transaction(() => {
-      const currentAdmin = db.prepare(`
-        SELECT 1
-        FROM user_roles ur
-        JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = ? AND r.name = 'ADMINISTRADOR'
-      `).get(userId);
-      if (currentAdmin && !parsed.data.roles.includes("ADMINISTRADOR")) {
-        const activeAdmins = db.prepare(`
-          SELECT COUNT(*) AS count
-          FROM user_roles ur
-          JOIN roles r ON r.id = ur.role_id
-          JOIN users u ON u.id = ur.user_id
-          WHERE r.name = 'ADMINISTRADOR' AND u.is_active = 1
-        `).get().count;
-        if (activeAdmins <= 1) return false;
-      }
-
-      db.prepare("DELETE FROM user_roles WHERE user_id = ?").run(userId);
-      const assignRole = db.prepare(`
-        INSERT INTO user_roles (user_id, role_id, assigned_by)
-        SELECT ?, id, ?
-        FROM roles
-        WHERE name = ?
-      `);
-      for (const role of parsed.data.roles) {
-        assignRole.run(userId, req.user.id, role);
-      }
-      return true;
-    });
-
-    if (!updateRoles()) {
+    if (wouldRemoveLastActiveAdmin(userId, parsed.data.roles, Boolean(target.is_active))) {
       return res.status(409).json({ error: "No se puede retirar el último rol de administrador activo" });
     }
+
+    db.transaction(() => { setUserRoles(userId, parsed.data.roles, req.user.id); })();
     res.json({ message: "Roles actualizados", roles: parsed.data.roles });
+  });
+
+  app.delete("/api/admin/users/:id", authRequired, requireRole("ADMINISTRADOR"), (req, res) => {
+    const userId = parseUserId(req.params.id);
+    if (!userId) return res.status(400).json({ error: "Identificador de usuario inválido" });
+    const target = getUserRecord(userId);
+    if (!target) return res.status(404).json({ error: "Usuario no encontrado" });
+    if (userId === req.user.id) {
+      return res.status(409).json({ error: "No puedes eliminar tu propia cuenta mientras la sesión está activa" });
+    }
+    if (wouldRemoveLastActiveAdmin(userId, [], false)) {
+      return res.status(409).json({ error: "No se puede eliminar el último administrador activo" });
+    }
+    db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+    res.json({ message: "Usuario eliminado" });
   });
 
   app.use(express.static(path.join(__dirname, "..", "..", "frontend", "public")));
